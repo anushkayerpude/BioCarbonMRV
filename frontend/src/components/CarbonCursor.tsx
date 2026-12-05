@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface QuantumRipple {
   id: number;
@@ -15,7 +15,9 @@ export const CarbonCursor: React.FC = () => {
   const [isTextInput, setIsTextInput] = useState(false);
   const [isMouseDown, setIsMouseDown] = useState(false);
   const [ripples, setRipples] = useState<QuantumRipple[]>([]);
-  const [isEnabled, setIsEnabled] = useState(true);
+  const [isEnabled, setIsEnabled] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(pointer: fine)').matches : true
+  );
 
   // Position tracking using refs to avoid React re-render lag
   const mousePos = useRef({ x: -100, y: -100 });
@@ -23,13 +25,11 @@ export const CarbonCursor: React.FC = () => {
   const velocity = useRef({ x: 0, y: 0 });
   const animFrameId = useRef<number>(0);
   const rippleCount = useRef(0);
+  const isVisibleRef = useRef(false);
 
-  // Check if device supports fine pointer (mouse/trackpad, not touch)
+  // Listen for pointer capability changes (e.g. hybrid tablet/laptop)
   useEffect(() => {
     const mediaQuery = window.matchMedia('(pointer: fine)');
-    if (!mediaQuery.matches) {
-      setIsEnabled(false);
-    }
     const handler = (e: MediaQueryListEvent) => {
       setIsEnabled(e.matches);
     };
@@ -49,39 +49,40 @@ export const CarbonCursor: React.FC = () => {
     };
   }, [isEnabled]);
 
-  // Smooth render loop with requestAnimationFrame
-  const renderLoop = useCallback(() => {
-    if (cursorRef.current) {
-      const { x, y } = mousePos.current;
-      // Direct 0-lag position update for crisp pointer precision
-      cursorRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-
-      // Calculate velocity for subtle dynamic orbital tilting
-      const vx = x - lastPos.current.x;
-      const vy = y - lastPos.current.y;
-      velocity.current = {
-        x: velocity.current.x * 0.8 + vx * 0.2,
-        y: velocity.current.y * 0.8 + vy * 0.2,
-      };
-      lastPos.current = { x, y };
-
-      if (orbitalRef.current) {
-        // Subtle tilt based on movement velocity (max 12 deg)
-        const tiltX = Math.max(-12, Math.min(12, -velocity.current.y * 0.4));
-        const tiltY = Math.max(-12, Math.min(12, velocity.current.x * 0.4));
-        orbitalRef.current.style.transform = `rotateX(${tiltX}deg) rotateY(${tiltY}deg)`;
-      }
-    }
-
-    animFrameId.current = requestAnimationFrame(renderLoop);
-  }, []);
-
   useEffect(() => {
     if (!isEnabled) return;
 
+    const renderLoop = () => {
+      if (cursorRef.current) {
+        const { x, y } = mousePos.current;
+        cursorRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+
+        const vx = x - lastPos.current.x;
+        const vy = y - lastPos.current.y;
+        velocity.current = {
+          x: velocity.current.x * 0.8 + vx * 0.2,
+          y: velocity.current.y * 0.8 + vy * 0.2,
+        };
+        lastPos.current = { x, y };
+
+        if (orbitalRef.current) {
+          const tiltX = Math.max(-12, Math.min(12, -velocity.current.y * 0.4));
+          const tiltY = Math.max(-12, Math.min(12, velocity.current.x * 0.4));
+          orbitalRef.current.style.transform = `rotateX(${tiltX}deg) rotateY(${tiltY}deg)`;
+        }
+      }
+
+      animFrameId.current = requestAnimationFrame(renderLoop);
+    };
+
+    const rippleTimers: number[] = [];
+
     const handlePointerMove = (e: PointerEvent) => {
       mousePos.current = { x: e.clientX, y: e.clientY };
-      if (!isVisible) setIsVisible(true);
+      if (!isVisibleRef.current) {
+        isVisibleRef.current = true;
+        setIsVisible(true);
+      }
 
       // Inspect target to determine interactive/input state
       const target = e.target as HTMLElement | null;
@@ -104,7 +105,6 @@ export const CarbonCursor: React.FC = () => {
 
     const handlePointerDown = (e: PointerEvent) => {
       setIsMouseDown(true);
-      // Spawn quantum wave ripple
       rippleCount.current += 1;
       const newRipple: QuantumRipple = {
         id: rippleCount.current,
@@ -113,10 +113,10 @@ export const CarbonCursor: React.FC = () => {
       };
       setRipples((prev) => [...prev.slice(-4), newRipple]);
 
-      // Auto-remove ripple after animation ends (500ms)
-      setTimeout(() => {
+      const timer = window.setTimeout(() => {
         setRipples((prev) => prev.filter((r) => r.id !== newRipple.id));
       }, 500);
+      rippleTimers.push(timer);
     };
 
     const handlePointerUp = () => {
@@ -124,10 +124,12 @@ export const CarbonCursor: React.FC = () => {
     };
 
     const handlePointerLeave = () => {
+      isVisibleRef.current = false;
       setIsVisible(false);
     };
 
     const handlePointerEnter = () => {
+      isVisibleRef.current = true;
       setIsVisible(true);
     };
 
@@ -146,8 +148,9 @@ export const CarbonCursor: React.FC = () => {
       document.removeEventListener('mouseleave', handlePointerLeave);
       document.removeEventListener('mouseenter', handlePointerEnter);
       cancelAnimationFrame(animFrameId.current);
+      rippleTimers.forEach((t) => clearTimeout(t));
     };
-  }, [isEnabled, isVisible, renderLoop]);
+  }, [isEnabled]);
 
   if (!isEnabled) return null;
 

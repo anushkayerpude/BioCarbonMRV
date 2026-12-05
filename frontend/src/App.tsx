@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { BioCarbonNavbar } from './components/BioCarbonNavbar';
 import { BioCarbonSidebar } from './components/BioCarbonSidebar';
 import { BioCarbonGISMap } from './components/BioCarbonGISMap';
@@ -29,9 +29,15 @@ export function App() {
   const [evidencePondId, setEvidencePondId] = useState<string | null>(null);
   const [isEvidenceOpen, setIsEvidenceOpen] = useState<boolean>(false);
   const [isSimulating, setIsSimulating] = useState<boolean>(true);
+  const isSimulatingRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    isSimulatingRef.current = isSimulating;
+  }, [isSimulating]);
 
   // Real-time WebSocket Telemetry Stream Consumer with Auto-Reconnect
   const { status: wsStatus } = useTelemetryWebSocket((frame) => {
+    if (!isSimulatingRef.current) return;
     if (frame.nwdp_environmental_context) {
       setNwdpContext(frame.nwdp_environmental_context);
     }
@@ -42,8 +48,21 @@ export function App() {
       setVerificationData((prev) => (prev ? { ...prev, ...frame.farm_verification } : (frame.farm_verification as VerificationScore)));
     }
     if (frame.ponds && frame.ponds.length > 0) {
-      setPonds((prevPonds) =>
-        prevPonds.map((p) => {
+      setPonds((prevPonds) => {
+        if (prevPonds.length === 0) {
+          return frame.ponds!.map((up) => ({
+            pond_id: up.pond_id,
+            farm_id: 'ALG-001',
+            name: up.name,
+            area: 1.75,
+            depth: 0.35,
+            species: 'Chlorella vulgaris',
+            status: up.status,
+            baseline_biomass: 1.5,
+            current_biomass: up.sensor_values?.biomass_density ?? 2.0,
+          }));
+        }
+        return prevPonds.map((p) => {
           const updated = frame.ponds?.find((up) => up.pond_id === p.pond_id);
           if (!updated) return p;
           return {
@@ -51,42 +70,67 @@ export function App() {
             status: updated.status,
             current_biomass: updated.sensor_values?.biomass_density ?? p.current_biomass
           };
-        })
-      );
+        });
+      });
     }
   });
 
-  // Initial load & REST polling loop fallback if WebSocket disconnected
+  const loadData = useCallback(async () => {
+    try {
+      const [pData, cData, vData, nData] = await Promise.all([
+        fetchFarmPonds(),
+        fetchFarmCarbon(),
+        fetchFarmVerification(),
+        fetchNWDPContext().catch(() => null)
+      ]);
+      setPonds(pData);
+      setCarbonData(cData);
+      setVerificationData(vData);
+      if (nData) setNwdpContext(nData);
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+
+  // Initial load on mount
   useEffect(() => {
-    const loadData = async () => {
-      try {
-        const [pData, cData, vData, nData] = await Promise.all([
-          fetchFarmPonds(),
-          fetchFarmCarbon(),
-          fetchFarmVerification(),
-          fetchNWDPContext().catch(() => null)
-        ]);
+    let cancelled = false;
+    Promise.all([
+      fetchFarmPonds(),
+      fetchFarmCarbon(),
+      fetchFarmVerification(),
+      fetchNWDPContext().catch(() => null)
+    ])
+      .then(([pData, cData, vData, nData]) => {
+        if (cancelled) return;
         setPonds(pData);
         setCarbonData(cData);
         setVerificationData(vData);
         if (nData) setNwdpContext(nData);
-      } catch (err) {
+      })
+      .catch((err) => {
         console.error(err);
-      }
+      });
+    return () => {
+      cancelled = true;
     };
+  }, []);
 
-    loadData();
+  // REST polling fallback only when WebSocket is NOT connected
+  useEffect(() => {
+    if (!isSimulating || wsStatus === 'CONNECTED') return;
 
-    // Only run REST polling if WebSocket is NOT connected (REST fallback)
     const interval = setInterval(async () => {
-      if (isSimulating && wsStatus !== 'CONNECTED') {
+      try {
         await triggerSensorTick();
-        loadData();
+        await loadData();
+      } catch (err) {
+        console.error('REST fallback polling error:', err);
       }
     }, 4000);
 
     return () => clearInterval(interval);
-  }, [isSimulating, wsStatus]);
+  }, [isSimulating, wsStatus, loadData]);
 
   const handleTabChange = (newTab: string) => {
     setActiveTab(newTab);
@@ -129,6 +173,8 @@ export function App() {
           isSimulating={isSimulating}
           setIsSimulating={setIsSimulating}
           wsStatus={wsStatus}
+          ponds={ponds}
+          onSelectPond={setSelectedPond}
         />
       )}
 

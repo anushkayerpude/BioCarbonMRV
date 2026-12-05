@@ -26,6 +26,13 @@ export interface TelemetryFrame {
 
 export const getWebSocketUrl = (): string => {
   if (import.meta.env.VITE_WS_URL) return import.meta.env.VITE_WS_URL;
+  const apiBase = import.meta.env.VITE_API_BASE_URL as string | undefined;
+  if (apiBase && /^https?:\/\//i.test(apiBase.trim())) {
+    const cleaned = apiBase.trim().replace(/\/+$/, '');
+    const withApiPrefix = /\/api(\/v\d+)?$/.test(cleaned) ? cleaned : `${cleaned}/api/v1`;
+    const wsBase = withApiPrefix.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+    return `${wsBase}/ws/telemetry`;
+  }
   if (typeof window !== 'undefined') {
     const isDevPort = window.location.port === '5173' || window.location.port === '3000';
     const host = isDevPort ? `${window.location.hostname}:8000` : window.location.host;

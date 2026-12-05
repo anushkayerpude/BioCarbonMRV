@@ -23,7 +23,7 @@ interface BioCarbonCommandCenterProps {
 }
 
 export const BioCarbonCommandCenter: React.FC<BioCarbonCommandCenterProps> = ({
-  carbonData: _carbonData,
+  carbonData,
   verificationData,
   ponds,
   nwdpContext,
@@ -41,11 +41,20 @@ export const BioCarbonCommandCenter: React.FC<BioCarbonCommandCenterProps> = ({
   const rainVal = params?.rainfall?.value !== undefined ? params.rainfall.value.toFixed(1) : '0.0';
   const humidVal = params?.relative_humidity?.value !== undefined ? params.relative_humidity.value.toFixed(0) : '64';
   const stationName = params?.temperature?.station_name || 'Gandhinagar Hydro-Met';
-  const stationDist = params?.temperature?.distance_to_aoi_km || 2.33;
+  const stationDist = params?.temperature?.distance_to_aoi_km ?? 2.33;
 
-  const cryptoHash = verificationData?.crypto_anchor?.sha256_hash 
-    ? `${verificationData.crypto_anchor.sha256_hash.slice(0, 16)}...` 
-    : 'e3b0c44298fc1c14...';
+  const cpcbParams = (nwdpContext as any)?.water_quality_baseline?.parameters;
+  const cpcbPh = cpcbParams?.ph?.median ?? 8.3;
+  const cpcbDo = cpcbParams?.dissolved_oxygen_mg_l?.median ?? 7.0;
+  const cpcbTds = cpcbParams?.tds_mg_l?.median ?? 480;
+
+  const dynamicCPct = carbonData?.dynamic_carbon_fraction
+    ? (carbonData.dynamic_carbon_fraction * 100).toFixed(1)
+    : '52.3';
+
+  const cryptoHash = verificationData?.crypto_anchor?.sha256_hash
+    ? `${verificationData.crypto_anchor.sha256_hash.slice(0, 16)}...`
+    : 'Pending anchor...';
 
   return (
     <div className="w-full h-full min-h-[580px] lg:min-h-[620px] bg-[#0c140c]/80 backdrop-blur-2xl border border-[#233318]/90 rounded-3xl p-6 shadow-2xl flex flex-col justify-between select-none">
@@ -79,7 +88,7 @@ export const BioCarbonCommandCenter: React.FC<BioCarbonCommandCenterProps> = ({
                 </div>
                 <div>
                   <h3 className="text-xs font-bold text-rose-200">
-                    {highlightedPond.name}: Thermal Stress
+                    {highlightedPond.name}: {highlightedPond.status === 'CRITICAL' ? 'Thermal & pH Stress' : 'Threshold Watch'}
                   </h3>
                   <span className="text-[10px] text-rose-400 font-mono font-semibold">
                     {highlightedPond.status} ANOMALY
@@ -97,12 +106,14 @@ export const BioCarbonCommandCenter: React.FC<BioCarbonCommandCenterProps> = ({
             </div>
 
             <p className="text-[11px] text-rose-200/80 leading-relaxed mt-1">
-              Phycocyanin 0.68 · Temperature 31.8°C (vs 28°C baseline) · pH 9.3 elevated. Biomass decline -31%.
+              {highlightedPond.status === 'CRITICAL'
+                ? `Active biomass density ${highlightedPond.current_biomass.toFixed(2)} g/L (vs ${highlightedPond.baseline_biomass.toFixed(2)} g/L baseline). Elevated pH & thermal stress detected.`
+                : `Active biomass density ${highlightedPond.current_biomass.toFixed(2)} g/L. Parameters approaching upper operational thresholds.`}
             </p>
 
             <div className="mt-3 pt-2.5 border-t border-rose-900/40 flex items-center justify-between text-[11px] font-mono text-rose-300">
-              <span>⚠️ Est. Loss: 7.3 kg CO₂/day</span>
-              <span className="text-slate-400">Flush cycle recommended</span>
+              <span>⚠️ {highlightedPond.status === 'CRITICAL' ? 'Est. Loss: 7.3 kg CO₂/day' : 'Est. Loss: 2.1 kg CO₂/day'}</span>
+              <span className="text-slate-400">{highlightedPond.status === 'CRITICAL' ? 'Flush cycle recommended' : 'Monitor pH buffering'}</span>
             </div>
           </div>
         ) : (
@@ -122,7 +133,7 @@ export const BioCarbonCommandCenter: React.FC<BioCarbonCommandCenterProps> = ({
           <div className="bg-[#10170d]/70 p-3 rounded-2xl border border-[#233318]/80 text-center font-mono">
             <span className="text-[10px] text-slate-400 uppercase block mb-1">Dynamic C%</span>
             <span className="text-sm font-extrabold text-[#d9ed92]">
-              {verificationData ? '51.4%' : '52.4%'}
+              {dynamicCPct}%
             </span>
             <span className="text-[9px] text-[#a3be8c] block mt-0.5">Cellular Fraction</span>
           </div>
@@ -203,7 +214,7 @@ export const BioCarbonCommandCenter: React.FC<BioCarbonCommandCenterProps> = ({
               <span className="w-1.5 h-1.5 rounded-full bg-[#84a948]" />
               CPCB Sabarmati Baseline:
             </span>
-            <span className="text-slate-300">pH 8.3 · DO 7.0 mg/L · TDS 480 mg/L</span>
+            <span className="text-slate-300">pH {cpcbPh} · DO {cpcbDo} mg/L · TDS {cpcbTds} mg/L</span>
           </div>
         </div>
 

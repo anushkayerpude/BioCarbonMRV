@@ -48,15 +48,19 @@ class AnomalyDetectionEngine:
         # Temp Check
         if temp > settings.TEMP_MAX:
             rule_anomalies.append(f"Water temperature spiked to {temp}°C (thermal stress limit {settings.TEMP_MAX}°C)")
-            if severity == "WARNING":
+            severity = "CRITICAL" if severity == "WARNING" else "WARNING"
+        elif temp > 30.5:
+            rule_anomalies.append(f"Water temperature elevated to {temp}°C (above optimal 30.5°C)")
+            if severity == "WARNING" and temp >= 31.4:
                 severity = "CRITICAL"
-            else:
+            elif severity == "NORMAL":
                 severity = "WARNING"
 
-        # DO Check
+        # DO Check (never downgrade existing CRITICAL severity)
         if do < settings.DO_MIN:
             rule_anomalies.append(f"Dissolved oxygen depleted to {do} mg/L (hypoxia risk < {settings.DO_MIN})")
-            severity = "WARNING"
+            if severity == "NORMAL":
+                severity = "WARNING"
 
         # Biomass rapid drop check
         biomass_drop_pct = 0.0
@@ -69,6 +73,8 @@ class AnomalyDetectionEngine:
                     severity = "CRITICAL"
                 elif biomass_drop_pct >= settings.BIOMASS_DROP_WARNING_PCT:
                     rule_anomalies.append(f"Biomass decline detected: dropped {biomass_drop_pct}%")
+                    if severity == "NORMAL":
+                        severity = "WARNING"
 
         # Layer 2: ML IsolationForest
         features = np.array([[temp, ph, do, turbidity, co2, biomass]])

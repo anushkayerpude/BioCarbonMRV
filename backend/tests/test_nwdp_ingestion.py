@@ -13,8 +13,10 @@ from app.data.normalize import (
 )
 from app.data.providers.nwdp import NWDPDataProvider
 from app.data.pipeline import environmental_pipeline
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 from app.services.sensor_simulator import sensor_simulator
-from app.db.database import SessionLocal, engine, Base
+from app.db.database import Base
 from app.models.models import Farm, Pond
 
 class TestNWDPIngestion(unittest.TestCase):
@@ -74,10 +76,11 @@ class TestNWDPIngestion(unittest.TestCase):
         self.assertEqual(params["temperature"]["station_id"], "NWDP-GJ-001")
 
     def test_sensor_simulator_integration(self):
-        Base.metadata.create_all(bind=engine)
-        db = SessionLocal()
-        pond = db.query(Pond).first()
-        if not pond:
+        test_engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+        TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+        Base.metadata.create_all(bind=test_engine)
+        db = TestSessionLocal()
+        try:
             farm = Farm(
                 farm_id="TEST-FARM",
                 name="Test Farm",
@@ -102,12 +105,14 @@ class TestNWDPIngestion(unittest.TestCase):
             db.add(pond)
             db.commit()
 
-        reading = sensor_simulator.generate_live_reading(db, pond)
-        self.assertEqual(reading["temperature_source"], "REAL_NWDP")
-        self.assertEqual(reading["matched_station_id"], "NWDP-GJ-001")
-        self.assertEqual(reading["matched_station_name"], "Gandhinagar Hydro-Met Station")
-        self.assertIn("environmental_context", reading)
-        db.close()
+            reading = sensor_simulator.generate_live_reading(db, pond)
+            self.assertEqual(reading["temperature_source"], "REAL_NWDP")
+            self.assertEqual(reading["matched_station_id"], "NWDP-GJ-001")
+            self.assertEqual(reading["matched_station_name"], "Gandhinagar Hydro-Met Station")
+            self.assertIn("environmental_context", reading)
+        finally:
+            db.close()
+            test_engine.dispose()
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,6 +24,8 @@ from app.services.co2_engine import co2_engine
 from app.services.anomaly_detector import anomaly_detector
 from app.services.verification_engine import verification_engine
 from app.services.report_generator import report_generator
+from app.services.biomass_fate_engine import biomass_fate_engine
+from app.services.crypto_anchor import crypto_anchor_service
 
 router = APIRouter()
 
@@ -43,7 +45,9 @@ async def websocket_telemetry_endpoint(websocket: WebSocket):
         })
         while True:
             await websocket.receive_text()
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, Exception):
+        pass
+    finally:
         ws_manager.disconnect(websocket)
 
 # ---------------- REAL NWDP ENVIRONMENTAL TELEMETRY ----------------
@@ -234,47 +238,20 @@ def get_pond_crypto_anchor(pond_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Pond not found")
     latest = db.query(SensorReading).filter_by(pond_id=pond_id).order_by(SensorReading.timestamp.desc()).first()
     env = environmental_pipeline.get_environmental_context()
-    
-    raw_payload = f"{pond_id}:{pond.current_biomass}:{latest.timestamp if latest else 'now'}:{env['timestamp']}"
-    sha256_hash = hashlib.sha256(raw_payload.encode('utf-8')).hexdigest()
-    prev_hash = hashlib.sha256(f"PREV_{pond_id}".encode('utf-8')).hexdigest()
-    merkle_root = hashlib.sha256(f"{sha256_hash}:{prev_hash}".encode('utf-8')).hexdigest()[:32]
-    
-    return {
-        "anchor_id": f"BIO-ANCHOR-{sha256_hash[:8].upper()}",
-        "sha256_hash": sha256_hash,
-        "previous_hash": prev_hash,
-        "merkle_root": merkle_root,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "status": "VERIFIED_UNALTERED",
-        "audit_trail_valid": True,
-        "signature": f"BIO-SIG-2026-SHA256-{sha256_hash[:16]}"
+
+    prev_hash = hashlib.sha256(f"PREV_{pond_id}".encode("utf-8")).hexdigest()
+    payload = {
+        "pond_id": pond_id,
+        "current_biomass": pond.current_biomass,
+        "latest_reading_ts": latest.timestamp.isoformat() if latest else "now",
+        "env_ts": env["timestamp"],
     }
+    return crypto_anchor_service.generate_payload_hash(payload, previous_hash=prev_hash)
 
 @router.get("/biomass-fate")
 @router.get("/biomass/fate")
 def get_biomass_fate(net_co2_kg: float = Query(41097.5), pathway_key: str = Query("biochar")):
-    pathways = {
-        "biochar": {"name": "Biochar & Pyrolysis Soil Injection", "score": 100.0, "horizon": "1000+ Years (Geological)", "tier": "TIER_1_PERMANENT"},
-        "deep_sea": {"name": "Deep-Sea Anoxic Sediment Burial", "score": 100.0, "horizon": "1000+ Years (Oceanic)", "tier": "TIER_1_PERMANENT"},
-        "concrete": {"name": "Bio-Concrete Building Material Additive", "score": 95.0, "horizon": "500+ Years (Built Env)", "tier": "TIER_1_PERMANENT"},
-        "soil_amendment": {"name": "Agricultural Soil Amendment", "score": 75.0, "horizon": "100+ Years (Regenerative)", "tier": "TIER_2_DURABLE"},
-        "bioplastic": {"name": "Durable Bio-Polymers & Composites", "score": 60.0, "horizon": "50+ Years (Industrial)", "tier": "TIER_2_DURABLE"},
-        "animal_feed": {"name": "Aquaculture & Cattle Protein Feed", "score": 15.0, "horizon": "1-5 Years (Short Cycle)", "tier": "TIER_3_SHORT_CYCLE"},
-        "biofuel": {"name": "Aviation Biofuel / Combustion", "score": 0.0, "horizon": "Immediate Emission (Recycled)", "tier": "TIER_4_NEUTRAL"}
-    }
-    selected = pathways.get(pathway_key, pathways["biochar"])
-    perm_kg = (net_co2_kg * selected["score"]) / 100.0
-    return {
-        "pathway_key": pathway_key,
-        "pathway_name": selected["name"],
-        "permanence_score_pct": selected["score"],
-        "permanence_horizon": selected["horizon"],
-        "tier": selected["tier"],
-        "net_co2_removed_kg": net_co2_kg,
-        "permanent_credits_kg": perm_kg,
-        "permanent_credits_tonnes": round(perm_kg / 1000.0, 3)
-    }
+    return biomass_fate_engine.calculate_permanence_credits(net_co2_kg=net_co2_kg, pathway_key=pathway_key)
 
 # ---------------- BIOMASS PREDICTION & DATA FUSION ----------------
 @router.get("/ponds/{pond_id}/biomass")
@@ -388,14 +365,29 @@ def get_pond_anomalies(pond_id: str, db: Session = Depends(get_db)):
         "biomass_density": pond.current_biomass
     }
     
-    prev_reading_obj = db.query(SensorReading).filter_by(pond_id=pond_id).order_by(SensorReading.timestamp.desc()).offset(1).first()
-    prev_dict = {"biomass_density": prev_reading_obj.biomass_density} if prev_reading_obj else {"biomass_density": pond.baseline_biomass}
+    recent_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    recent_readings = db.query(SensorReading).filter(
+        SensorReading.pond_id == pond_id,
+        SensorReading.timestamp >= recent_cutoff
+    ).all()
+    if recent_readings:
+        peak_recent_biomass = max(r.biomass_density for r in recent_readings)
+        reference_biomass = max(pond.baseline_biomass, peak_recent_biomass)
+    else:
+        reference_biomass = pond.baseline_biomass
+    prev_dict = {"biomass_density": reference_biomass}
 
     return anomaly_detector.analyze_pond_reading(pond_id, reading_dict, prev_dict)
 
-@router.get("/farms/{farm_id}/anomalies")
+@router.get("/farms/{farm_id}/anomalies", response_model=List[AnomalyEventSchema])
 def get_farm_anomalies(farm_id: str, db: Session = Depends(get_db)):
-    events = db.query(AnomalyEvent).all()
+    events = (
+        db.query(AnomalyEvent)
+        .join(Pond, AnomalyEvent.pond_id == Pond.pond_id)
+        .filter(Pond.farm_id == farm_id)
+        .order_by(AnomalyEvent.timestamp.desc())
+        .all()
+    )
     return events
 
 # ---------------- VERIFICATION ENGINE ----------------
@@ -433,6 +425,14 @@ def get_farm_verification(farm_id: str, db: Session = Depends(get_db)):
     avg_historical = sum(v["historical_consistency_pct"] for v in verifications) / num_v
     avg_overall = sum(v["overall_confidence_pct"] for v in verifications) / num_v
 
+    anchor_payload = {
+        "farm_id": farm_id,
+        "overall_confidence_pct": round(avg_overall, 1),
+        "final_biomass": round(sum(v["final_biomass"] for v in verifications) / num_v, 2),
+        "pond_count": len(ponds),
+    }
+    crypto_anchor = crypto_anchor_service.generate_payload_hash(anchor_payload)
+
     return {
         "farm_id": farm_id,
         "sensor_estimate": round(sum(v["sensor_estimate"] for v in verifications) / num_v, 2),
@@ -445,7 +445,8 @@ def get_farm_verification(farm_id: str, db: Session = Depends(get_db)):
         "data_completeness_pct": round(avg_completeness, 1),
         "historical_consistency_pct": round(avg_historical, 1),
         "overall_confidence_pct": round(avg_overall, 1),
-        "evidence_checklist": verifications[0]["evidence_checklist"] if verifications else []
+        "evidence_checklist": verifications[0]["evidence_checklist"] if verifications else [],
+        "crypto_anchor": crypto_anchor,
     }
 
 # ---------------- PASSPORT & REPORTS ----------------
@@ -457,7 +458,12 @@ def get_farm_carbon_passport(farm_id: str, db: Session = Depends(get_db)):
     
     farm_carbon = get_farm_carbon_sequestration(farm_id, db=db)
     verification = get_farm_verification(farm_id, db=db)
-    anomalies_count = db.query(AnomalyEvent).count()
+    anomalies_count = (
+        db.query(AnomalyEvent)
+        .join(Pond, AnomalyEvent.pond_id == Pond.pond_id)
+        .filter(Pond.farm_id == farm_id)
+        .count()
+    )
 
     total_biomass_tonnes = round(farm_carbon["current_biomass_kg"] / 1000.0, 2)
     estimated_co2_tonnes = round(farm_carbon["co2_captured_kg"] / 1000.0, 2)
@@ -475,7 +481,8 @@ def get_farm_carbon_passport(farm_id: str, db: Session = Depends(get_db)):
         verification_confidence_pct=verification["overall_confidence_pct"],
         anomalies_count=anomalies_count,
         net_co2_removed_tonnes=net_co2_tonnes,
-        dynamic_carbon_pct=dynamic_c_pct
+        dynamic_carbon_pct=dynamic_c_pct,
+        crypto_anchor=verification.get("crypto_anchor")
     )
 
 @router.get("/reports/html")

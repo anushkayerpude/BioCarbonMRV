@@ -1,11 +1,33 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { FileText, Printer, ShieldCheck } from 'lucide-react';
-import { getReportHtmlUrl } from '../services/api';
+import { getReportHtmlUrl, fetchCarbonPassport, fetchFarmVerification } from '../services/api';
+import type { CarbonPassport, VerificationScore } from '../types';
 
 export const ReportGenerator: React.FC = () => {
+  const [period, setPeriod] = useState<string>('Current 30-Day Cycle');
+  const [passport, setPassport] = useState<CarbonPassport | null>(null);
+  const [verification, setVerification] = useState<VerificationScore | null>(null);
+
+  useEffect(() => {
+    Promise.all([
+      fetchCarbonPassport().catch(() => null),
+      fetchFarmVerification().catch(() => null)
+    ]).then(([pData, vData]) => {
+      if (pData) setPassport(pData);
+      if (vData) setVerification(vData);
+    });
+  }, []);
+
   const handlePrintHTML = () => {
     window.open(getReportHtmlUrl('ALG-001'), '_blank');
   };
+
+  const co2Tonnes = passport?.net_co2_removed_tonnes ?? passport?.estimated_co2_captured_tonnes ?? 38.92;
+  const biomassTonnes = passport?.total_biomass_tonnes ?? 75.46;
+  const sensorAg = verification?.sensor_agreement_pct ?? 85.0;
+  const imageAg = verification?.image_agreement_pct ?? 69.0;
+  const mlConf = verification?.ml_confidence_pct ?? 91.0;
+  const overallConf = verification?.overall_confidence_pct ?? passport?.verification_confidence_pct ?? 85.0;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -39,16 +61,20 @@ export const ReportGenerator: React.FC = () => {
             <input
               type="text"
               disabled
-              value="Gujarat Algae Farm (ALG-001)"
+              value={`${passport?.farm_name || 'Gujarat Algae Farm'} (ALG-001)`}
               className="w-full bg-slate-900 border border-slate-800 text-slate-200 text-xs font-mono rounded-xl p-3"
             />
           </div>
 
           <div>
             <label className="text-xs text-slate-400 font-mono block mb-1">Monitoring Period</label>
-            <select className="w-full bg-slate-900 border border-slate-800 text-slate-200 text-xs font-mono rounded-xl p-3">
-              <option>September 2026 (30 Days)</option>
-              <option>August 2026 (30 Days)</option>
+            <select
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+              className="w-full bg-slate-900 border border-slate-800 text-slate-200 text-xs font-mono rounded-xl p-3"
+            >
+              <option value="Current 30-Day Cycle">{passport?.monitoring_period || 'Current Cycle'} (30 Days)</option>
+              <option value="Previous 30-Day Cycle">Previous 30-Day Audit Window</option>
             </select>
           </div>
 
@@ -67,29 +93,29 @@ export const ReportGenerator: React.FC = () => {
         <div className="bg-slate-950 rounded-2xl p-6 border border-slate-800">
           <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-4 flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Report Sections Included</span>
+            <span>Report Sections Included ({period})</span>
           </h3>
 
           <ul className="space-y-3 text-xs text-slate-300 font-mono">
             <li className="flex items-center space-x-2">
               <span className="text-emerald-400 font-bold">1.0</span>
-              <span>Farm Identity & Cultivation Raceway Profile (6 Ponds, 10.5 ha)</span>
+              <span>Farm Identity & Cultivation Raceway Profile ({passport?.number_of_ponds ?? 6} Ponds, 10.5 ha)</span>
             </li>
             <li className="flex items-center space-x-2">
               <span className="text-emerald-400 font-bold">2.0</span>
-              <span>Multi-Source Biomass & CO₂ Capture Audit (2.31 Tonnes CO₂ / 1.24 Tonnes Biomass)</span>
+              <span>Multi-Source Biomass & CO₂ Capture Audit ({co2Tonnes.toFixed(2)} Tonnes CO₂ / {biomassTonnes.toFixed(2)} Tonnes Biomass)</span>
             </li>
             <li className="flex items-center space-x-2">
               <span className="text-emerald-400 font-bold">3.0</span>
-              <span>Cross-Validation Evidence Matrix (Sensor 94% | Image 89% | ML 92%)</span>
+              <span>Cross-Validation Evidence Matrix (Sensor {sensorAg}% | Image {imageAg}% | ML {mlConf}%)</span>
             </li>
             <li className="flex items-center space-x-2">
               <span className="text-emerald-400 font-bold">4.0</span>
-              <span>Parametric & IsolationForest Anomaly Audit Log (Pond 04 Thermal Stress)</span>
+              <span>Parametric & IsolationForest Anomaly Audit Log ({passport?.anomalies_count ?? 2} Active Events)</span>
             </li>
             <li className="flex items-center space-x-2">
               <span className="text-emerald-400 font-bold">5.0</span>
-              <span>Verification Confidence Synthesis Score (91.0%)</span>
+              <span>Verification Confidence Synthesis Score ({overallConf.toFixed(1)}%)</span>
             </li>
           </ul>
         </div>

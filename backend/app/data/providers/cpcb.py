@@ -49,13 +49,15 @@ class CPCBDataProvider:
         df_p = pd.concat(phys_dfs, ignore_index=True)
 
         # Clean string & numeric columns
+        cleaned_dfs = []
         for df in [df_c, df_p]:
             df["Station"] = df["Station"].astype(str).str.strip()
             df["District"] = df["District"].astype(str).str.strip()
             df["River"] = df["River"].astype(str).str.strip()
             df["Latitude"] = pd.to_numeric(df["Latitude"], errors="coerce")
             df["Longitude"] = pd.to_numeric(df["Longitude"], errors="coerce")
-            df.dropna(subset=["Latitude", "Longitude"], inplace=True)
+            cleaned_dfs.append(df.dropna(subset=["Latitude", "Longitude"]).copy())
+        df_c, df_p = cleaned_dfs
 
         # Normalize column mappings for Chemical
         chem_rename = {

@@ -44,7 +44,7 @@ export const DemoScenarioWalker: React.FC<DemoScenarioWalkerProps> = ({
         onCloseModals?.();
         setActiveTab('farm_map');
         const p04 = ponds.find(p => p.pond_id === 'P04') || ponds[0];
-        onSelectPond(p04);
+        if (p04) onSelectPond(p04);
       }
     },
     {
@@ -54,7 +54,7 @@ export const DemoScenarioWalker: React.FC<DemoScenarioWalkerProps> = ({
         onCloseModals?.();
         setActiveTab('farm_map');
         const p04 = ponds.find(p => p.pond_id === 'P04') || ponds[0];
-        onSelectPond(p04);
+        if (p04) onSelectPond(p04);
       }
     },
     {

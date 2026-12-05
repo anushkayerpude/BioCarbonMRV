@@ -1,6 +1,6 @@
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 class CryptographicAnchorService:
     """
@@ -9,7 +9,7 @@ class CryptographicAnchorService:
     """
 
     def generate_payload_hash(self, telemetry_data: dict, previous_hash: str = "GENESIS_ANCHOR_0000000000000000") -> dict:
-        timestamp = datetime.utcnow().isoformat() + "Z"
+        timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         payload_str = json.dumps(telemetry_data, sort_keys=True)
         
         raw_to_hash = f"{timestamp}:{previous_hash}:{payload_str}"

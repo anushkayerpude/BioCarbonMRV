@@ -2,6 +2,7 @@ import sys
 import os
 sys.path.insert(0, os.path.abspath(os.path.dirname(os.path.dirname(__file__))))
 
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import asyncio
@@ -22,15 +23,31 @@ from app.services.verification_engine import verification_engine
 from app.services.image_processing import image_service
 from app.ml.biomass_model import biomass_ml_model
 from app.services.data_fusion import fusion_engine
+from app.services.crypto_anchor import crypto_anchor_service
 from datetime import datetime, timezone
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("algae-mrv")
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    logger.info("Initializing Algae Carbon Intelligence Database & Seeding...")
+    seed_database()
+    task = asyncio.create_task(background_sensor_simulation_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.PROJECT_VERSION,
-    description="AI-powered digital MRV platform for algae cultivation monitoring & carbon sequestration verification."
+    description="AI-powered digital MRV platform for algae cultivation monitoring & carbon sequestration verification.",
+    lifespan=lifespan,
 )
 
 # CORS middleware for React frontend access and WebSocket handshakes
@@ -52,13 +69,6 @@ app.add_middleware(
 app.include_router(api_router, prefix=settings.API_V1_STR)
 app.include_router(api_router, prefix="/api")
 
-@app.on_event("startup")
-def startup_event():
-    logger.info("Initializing Algae Carbon Intelligence Database & Seeding...")
-    seed_database()
-    # Start background live sensor simulator tick loop & WebSocket broadcaster
-    asyncio.create_task(background_sensor_simulation_loop())
-
 async def background_sensor_simulation_loop():
     """
     Background loop generating live telemetry ticks (3.5s interval) and broadcasting
@@ -77,7 +87,7 @@ async def background_sensor_simulation_loop():
                 
                 pond_payloads = []
                 for pond in ponds:
-                    reading_dict = sensor_simulator.generate_live_reading(db, pond)
+                    reading_dict = sensor_simulator.generate_live_reading(db, pond, env_context=env_context)
                     
                     # Compute anomaly diagnosis
                     is_critical = (pond.status == "CRITICAL")
@@ -123,7 +133,9 @@ async def background_sensor_simulation_loop():
                 
                 # Compute farm-level aggregates for real-time Executive KPIs
                 farm_co2 = co2_engine.calculate_farm_total_co2([p["co2_estimate"] for p in pond_payloads])
+                total_baseline_biomass = sum(p["co2_estimate"]["baseline_biomass_kg"] for p in pond_payloads)
                 total_current_biomass = sum(p["co2_estimate"]["current_biomass_kg"] for p in pond_payloads)
+                farm_co2["baseline_biomass_kg"] = round(total_baseline_biomass, 2)
                 farm_co2["current_biomass_kg"] = round(total_current_biomass, 2)
                 farm_co2["farm_id"] = "ALG-001"
 
@@ -132,6 +144,12 @@ async def background_sensor_simulation_loop():
                     sum(p["verification_confidence"]["overall_confidence_pct"] for p in pond_payloads) / num_ponds,
                     1
                 )
+                crypto_anchor = crypto_anchor_service.generate_payload_hash({
+                    "farm_id": "ALG-001",
+                    "overall_confidence_pct": avg_verification,
+                    "net_co2_removed_kg": farm_co2["net_co2_removed_kg"],
+                    "pond_count": len(pond_payloads),
+                })
                 farm_verification = {
                     "overall_confidence_pct": avg_verification,
                     "sensor_agreement_pct": round(sum(p["verification_confidence"]["sensor_agreement_pct"] for p in pond_payloads) / num_ponds, 1),
@@ -139,7 +157,8 @@ async def background_sensor_simulation_loop():
                     "ml_confidence_pct": round(sum(p["verification_confidence"]["ml_confidence_pct"] for p in pond_payloads) / num_ponds, 1),
                     "data_completeness_pct": round(sum(p["verification_confidence"]["data_completeness_pct"] for p in pond_payloads) / num_ponds, 1),
                     "historical_consistency_pct": round(sum(p["verification_confidence"]["historical_consistency_pct"] for p in pond_payloads) / num_ponds, 1),
-                    "evidence_checklist": pond_payloads[0]["verification_confidence"]["evidence_checklist"] if pond_payloads else []
+                    "evidence_checklist": pond_payloads[0]["verification_confidence"]["evidence_checklist"] if pond_payloads else [],
+                    "crypto_anchor": crypto_anchor,
                 }
             finally:
                 db.close()

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, MapPin, Bell, ChevronDown, Home, Activity, Layers, Compass, ShieldCheck, FileText } from 'lucide-react';
+import type { Pond } from '../types';
 
 interface BioCarbonNavbarProps {
   activeTab: string;
@@ -7,6 +8,8 @@ interface BioCarbonNavbarProps {
   isSimulating: boolean;
   setIsSimulating: (sim: boolean) => void;
   wsStatus?: string;
+  ponds?: Pond[];
+  onSelectPond?: (pond: Pond) => void;
 }
 
 export const BioCarbonNavbar: React.FC<BioCarbonNavbarProps> = ({
@@ -14,24 +17,62 @@ export const BioCarbonNavbar: React.FC<BioCarbonNavbarProps> = ({
   setActiveTab,
   isSimulating: _isSimulating,
   setIsSimulating: _setIsSimulating,
-  wsStatus = 'CONNECTED'
+  wsStatus = 'CONNECTED',
+  ponds = [],
+  onSelectPond
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState('Gujarat Algae Farm');
   const [isLocationOpen, setIsLocationOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState('');
   const locationRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const updateClock = () => {
       const now = new Date();
-      const dateStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-      const timeStr = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      const dateStr = now.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'Asia/Kolkata'
+      });
+      const timeStr = now.toLocaleTimeString('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Asia/Kolkata'
+      });
       setCurrentTime(`${dateStr}, ${timeStr} IST`);
     };
     updateClock();
     const interval = setInterval(updateClock, 1000);
     return () => clearInterval(interval);
+  }, []);
+
+  // Global Cmd/Ctrl+K shortcut to focus search and close search dropdown on outside click/Esc
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setIsSearchOpen(true);
+      } else if (e.key === 'Escape') {
+        setIsSearchOpen(false);
+      }
+    };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setIsSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKey);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
   }, []);
 
   // Close location dropdown on outside click or Escape key
@@ -128,18 +169,66 @@ export const BioCarbonNavbar: React.FC<BioCarbonNavbarProps> = ({
       <div className="flex items-center space-x-3">
         
         {/* Search Bar */}
-        <div className="hidden xl:flex items-center relative w-48">
+        <div ref={searchRef} className="hidden xl:flex items-center relative w-48">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
+            ref={searchInputRef}
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search..."
+            onFocus={() => setIsSearchOpen(true)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setIsSearchOpen(true);
+            }}
+            placeholder="Search ponds..."
             className="w-full bg-[#10170d] text-slate-200 placeholder-slate-500 text-xs rounded-xl pl-8 pr-8 py-1.5 border border-[#283618] focus:outline-none focus:border-[#84a948]/70 transition-all"
           />
           <div className="absolute right-2 top-1/2 -translate-y-1/2 px-1 py-0.2 bg-[#182313] text-slate-400 text-[9px] font-mono font-semibold rounded">
             ⌘K
           </div>
+
+          {isSearchOpen && (
+            <div className="absolute left-0 top-full mt-2 w-64 bg-[#10170d] border border-[#283618] rounded-xl shadow-2xl py-1.5 z-50 max-h-64 overflow-y-auto">
+              {ponds
+                .filter((p) =>
+                  !searchQuery.trim() ||
+                  p.pond_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                  p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                  p.status.toLowerCase().includes(searchQuery.toLowerCase())
+                )
+                .map((p) => (
+                  <button
+                    key={p.pond_id}
+                    onClick={() => {
+                      onSelectPond?.(p);
+                      setIsSearchOpen(false);
+                      setSearchQuery('');
+                    }}
+                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-[#182313] flex items-center justify-between text-slate-200"
+                  >
+                    <span className="font-mono font-semibold">{p.name} ({p.pond_id})</span>
+                    <span className={`text-[10px] font-mono font-bold ${
+                      p.status === 'CRITICAL' ? 'text-rose-400' : p.status === 'WARNING' ? 'text-amber-400' : 'text-[#a3be8c]'
+                    }`}>{p.status}</span>
+                  </button>
+                ))}
+              {mainTabs
+                .filter((t) => !searchQuery.trim() || t.label.toLowerCase().includes(searchQuery.toLowerCase()))
+                .map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => {
+                      setActiveTab(t.id);
+                      setIsSearchOpen(false);
+                      setSearchQuery('');
+                    }}
+                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-[#182313] text-slate-400 hover:text-[#d9ed92]"
+                  >
+                    View: {t.label}
+                  </button>
+                ))}
+            </div>
+          )}
         </div>
 
         {/* Location Dropdown Pill */}

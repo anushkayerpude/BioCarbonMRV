@@ -17,16 +17,25 @@ export const BioCarbonBottomKPIs: React.FC<BioCarbonBottomKPIsProps> = ({
   onOpenEvidence,
   onSelectPond
 }) => {
-  const netCo2Tonnes = carbonData ? (carbonData.net_co2_removed_kg ? carbonData.net_co2_removed_kg / 1000.0 : 41.1) : 41.1;
-  const grossCo2Tonnes = carbonData ? (carbonData.gross_co2_captured_kg ? carbonData.gross_co2_captured_kg / 1000.0 : 43.5) : 43.5;
-  const totalBiomassTonnes = carbonData ? (carbonData.current_biomass_kg / 1000.0 > 0 ? carbonData.current_biomass_kg / 1000.0 : 8.42) : 8.42;
-  const dynamicCFraction = carbonData?.dynamic_carbon_fraction || 0.524;
+  const netCo2Tonnes = carbonData?.net_co2_removed_kg !== undefined && carbonData?.net_co2_removed_kg !== null
+    ? carbonData.net_co2_removed_kg / 1000.0
+    : 41.1;
+  const grossCo2Tonnes = carbonData?.gross_co2_captured_kg !== undefined && carbonData?.gross_co2_captured_kg !== null
+    ? carbonData.gross_co2_captured_kg / 1000.0
+    : 43.5;
+  const netEfficiencyPct = carbonData?.operational_efficiency_pct ??
+    (grossCo2Tonnes > 0 ? Number(((netCo2Tonnes / grossCo2Tonnes) * 100).toFixed(1)) : 94.5);
+  const totalBiomassTonnes = carbonData?.current_biomass_kg !== undefined && carbonData?.current_biomass_kg !== null
+    ? carbonData.current_biomass_kg / 1000.0
+    : 8.42;
+  const dynamicCFraction = carbonData?.dynamic_carbon_fraction ?? 0.524;
   const verificationScore = verificationData?.overall_confidence_pct ?? 91.0;
 
   const criticalCount = ponds.filter(p => p.status === 'CRITICAL').length;
   const warningCount = ponds.filter(p => p.status === 'WARNING').length;
   const healthyCount = ponds.filter(p => p.status === 'HEALTHY').length;
   const criticalPond = ponds.find(p => p.status === 'CRITICAL');
+  const totalAreaHa = ponds.length > 0 ? ponds.reduce((sum, p) => sum + p.area, 0) : 10.5;
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-6 w-full">
@@ -53,7 +62,7 @@ export const BioCarbonBottomKPIs: React.FC<BioCarbonBottomKPIsProps> = ({
           <div className="text-3xl font-extrabold text-white font-mono tracking-tight">
             {netCo2Tonnes.toFixed(1)} <span className="text-xs text-[#d9ed92] font-semibold">tonnes</span>
           </div>
-          <span className="text-[11px] font-mono text-[#a3be8c] font-semibold">94.5% Net Eff.</span>
+          <span className="text-[11px] font-mono text-[#a3be8c] font-semibold">{netEfficiencyPct.toFixed(1)}% Net Eff.</span>
         </div>
 
         <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
@@ -83,11 +92,11 @@ export const BioCarbonBottomKPIs: React.FC<BioCarbonBottomKPIsProps> = ({
           <div className="text-3xl font-extrabold text-white font-mono tracking-tight">
             {totalBiomassTonnes.toFixed(2)} <span className="text-xs text-[#d9ed92] font-semibold">tonnes</span>
           </div>
-          <span className="text-[11px] font-mono text-[#a3be8c] font-semibold">6 Raceway Ponds</span>
+          <span className="text-[11px] font-mono text-[#a3be8c] font-semibold">{ponds.length || 6} Raceway Ponds</span>
         </div>
 
         <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
-          Chlorella vulgaris high-growth culture across 10.5 ha
+          Chlorella vulgaris high-growth culture across {totalAreaHa.toFixed(1)} ha
         </p>
       </div>
 
@@ -123,7 +132,7 @@ export const BioCarbonBottomKPIs: React.FC<BioCarbonBottomKPIsProps> = ({
               : 'bg-[#16220e] text-[#d9ed92] border-[#708238]/50'
           }`}>
             <span className={`w-1.5 h-1.5 rounded-full ${criticalCount > 0 ? 'bg-rose-500 animate-ping' : 'bg-[#84a948]'}`} />
-            {criticalCount > 0 ? '1 Critical Anomaly' : 'All Systems Optimal'}
+            {criticalCount > 0 ? `${criticalCount} Critical ${criticalCount === 1 ? 'Anomaly' : 'Anomalies'}` : 'All Systems Optimal'}
           </span>
         </div>
 
@@ -137,7 +146,7 @@ export const BioCarbonBottomKPIs: React.FC<BioCarbonBottomKPIsProps> = ({
         </div>
 
         <p className="text-[11px] text-slate-400 mt-2 leading-relaxed flex items-center justify-between">
-          <span>{criticalCount > 0 ? 'Pond 04 needs attention' : 'Normal photosynthetic accumulation'}</span>
+          <span>{criticalPond ? `${criticalPond.name} needs attention` : 'Normal photosynthetic accumulation'}</span>
           {criticalCount > 0 && <span className="text-rose-400 font-bold group-hover:underline">Inspect ➔</span>}
         </p>
       </div>

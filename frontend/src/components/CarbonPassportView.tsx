@@ -34,9 +34,9 @@ export const CarbonPassportView: React.FC = () => {
               <span className="text-xs font-mono font-bold text-[#a3be8c] uppercase tracking-widest">
                 VERIFIED DIGITAL CARBON PASSPORT
               </span>
-              <h2 className="text-2xl font-extrabold text-white">Gujarat Algae Farm</h2>
+              <h2 className="text-2xl font-extrabold text-white">{passport?.farm_name || 'Gujarat Algae Farm'}</h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Gujarat, India • 23.21°N, 72.63°E • 10.5 Hectares
+                {passport?.location || 'Gujarat, India'} • 23.21°N, 72.63°E • 10.5 Hectares
               </p>
             </div>
           </div>
@@ -64,7 +64,7 @@ export const CarbonPassportView: React.FC = () => {
           <div className="bg-[#10170d] rounded-2xl p-4 border border-[#708238]/40">
             <span className="text-xs text-slate-400 font-medium block">Net CO₂ Removed</span>
             <div className="text-2xl font-bold font-mono text-[#d9ed92] mt-1">
-              {passport ? (passport.net_co2_removed_tonnes || 2.31).toFixed(2) : '2.31'} <span className="text-xs text-slate-400">tonnes</span>
+              {(passport?.net_co2_removed_tonnes ?? 2.31).toFixed(2)} <span className="text-xs text-slate-400">tonnes</span>
             </div>
             <span className="text-[11px] text-[#a3be8c] block mt-1">✓ Net of operational emissions</span>
           </div>
@@ -74,7 +74,7 @@ export const CarbonPassportView: React.FC = () => {
               <Cpu className="w-3.5 h-3.5 text-[#a3be8c]" /> Dynamic Carbon %
             </span>
             <div className="text-2xl font-bold font-mono text-[#d9ed92] mt-1">
-              {passport ? (passport.dynamic_carbon_pct || 52.4) : 52.4}%
+              {passport?.dynamic_carbon_pct ?? 52.4}%
             </div>
             <span className="text-[11px] text-slate-400 block mt-1">Stress-model predicted</span>
           </div>
@@ -136,7 +136,7 @@ export const CarbonPassportView: React.FC = () => {
       </div>
 
       {/* BIOMASS FATE & PERMANENCE TRACKER MODULE */}
-      <BiomassFateTracker netCo2Kg={passport?.net_co2_removed_tonnes ? passport.net_co2_removed_tonnes * 1000 : 38578.0} />
+      <BiomassFateTracker netCo2Kg={passport?.net_co2_removed_tonnes !== undefined ? passport.net_co2_removed_tonnes * 1000 : 38578.0} />
 
     </div>
   );

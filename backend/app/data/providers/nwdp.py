@@ -60,8 +60,9 @@ class NWDPDataProvider:
             lambda g: g.ffill().bfill()
         )
 
-        # Drop duplicate records
+        # Drop duplicate records and sort chronologically so iloc[-1] is always latest
         df = df.drop_duplicates(subset=["station_code", "observation_timestamp"]).copy()
+        df = df.sort_values(["station_code", "dt"]).reset_index(drop=True)
         df["parameter"] = parameter_name
         df["value"] = df[param_col]
 

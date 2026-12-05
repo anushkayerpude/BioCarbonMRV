@@ -255,10 +255,29 @@ export const BioCarbonGISMap: React.FC<BioCarbonGISMapProps> = ({
     };
   }, []);
 
-  // Update Markers for Pond Telemetry Nodes
+  // Update GeoJSON source and Markers for Pond Telemetry Nodes
   useEffect(() => {
     if (!mapRef.current) return;
     const map = mapRef.current;
+
+    // Sync GeoJSON polygon status with live pond telemetry
+    const geoSource = map.getSource('raceway-ponds') as maplibregl.GeoJSONSource | undefined;
+    if (geoSource && mapLoaded) {
+      const updatedFeatures = {
+        ...pondFeatures,
+        features: pondFeatures.features.map((feat) => {
+          const pondData = ponds.find((p) => p.pond_id === feat.properties.id);
+          return {
+            ...feat,
+            properties: {
+              ...feat.properties,
+              status: pondData ? pondData.status : feat.properties.status
+            }
+          };
+        })
+      };
+      geoSource.setData(updatedFeatures as any);
+    }
 
     // Clear existing markers
     markersRef.current.forEach((m) => m.remove());
@@ -398,9 +417,9 @@ export const BioCarbonGISMap: React.FC<BioCarbonGISMapProps> = ({
             </div>
 
             <div className="flex items-center space-x-3 text-[10px] font-mono text-slate-400 mt-0.5">
-              <span><strong className="text-slate-200">6</strong> Ponds</span>
+              <span><strong className="text-slate-200">{ponds.length || 6}</strong> Ponds</span>
               <span>•</span>
-              <span><strong className="text-slate-200">1.8 ha</strong> Area</span>
+              <span><strong className="text-slate-200">{(ponds.length ? ponds.reduce((sum, p) => sum + p.area, 0) : 10.5).toFixed(1)} ha</strong> Area</span>
               <span>•</span>
               <span className="text-[#a3be8c] font-semibold">Chlorella Monoculture</span>
             </div>
@@ -491,7 +510,7 @@ export const BioCarbonGISMap: React.FC<BioCarbonGISMapProps> = ({
         </button>
 
         <button
-          onClick={() => handleViewModeChange(mapMode === 'map' ? '3d' : 'map')}
+          onClick={() => handleViewModeChange(mapMode === '3d' ? 'satellite' : '3d')}
           className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-300 hover:text-[#d9ed92] hover:bg-[#182313] transition-colors"
           title="Toggle 3D View"
         >

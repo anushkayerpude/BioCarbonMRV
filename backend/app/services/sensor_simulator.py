@@ -14,14 +14,15 @@ class SensorSimulatorService:
     Simulates IoT pond parameters (pH, DO, Turbidity, CO2, Biomass) for pond-level micro-environment.
     """
 
-    def generate_live_reading(self, db: Session, pond: Pond) -> dict:
+    def generate_live_reading(self, db: Session, pond: Pond, env_context: dict = None) -> dict:
         now = datetime.now(timezone.utc)
-        hour = now.hour
+        ist_hour = (now.hour + 5.5) % 24.0
         is_p04 = (pond.pond_id == "P04")
         is_p06 = (pond.pond_id == "P06")
 
         # Fetch REAL NWDP Environmental Context (Temperature, Solar Radiation, Rainfall, Relative Humidity)
-        env_context = environmental_pipeline.get_environmental_context(now)
+        if env_context is None:
+            env_context = environmental_pipeline.get_environmental_context(now)
         env_params = env_context["parameters"]
         real_nwdp_temp = env_params["temperature"]["value"]
         real_nwdp_solar = env_params["solar_radiation"]["value"]
@@ -63,7 +64,7 @@ class SensorSimulatorService:
             biomass = round(max(1.90, min(2.55, target_bio + random.uniform(-0.02, 0.02))), 2)
             turbidity = round(cpcb_turb + (biomass * 22.0) + random.uniform(-2.0, 2.0), 1)
             co2 = round(450.0 + random.uniform(-10.0, 10.0), 1)
-            light = real_nwdp_solar if real_nwdp_solar > 0 else round(max(0.0, 820.0 * max(0, math.sin((hour - 6) * math.pi / 12.0)) + random.uniform(-20, 20)), 1)
+            light = real_nwdp_solar if real_nwdp_solar > 0 else round(max(0.0, 820.0 * max(0, math.sin((ist_hour - 6.0) * math.pi / 12.0)) + random.uniform(-20, 20)), 1)
             water_level = round(0.35 + random.uniform(-0.005, 0.005), 2)
 
         # Update pond current biomass density

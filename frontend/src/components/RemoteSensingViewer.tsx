@@ -11,9 +11,12 @@ export const RemoteSensingViewer: React.FC<RemoteSensingViewerProps> = ({ ponds 
   const [selectedPondId, setSelectedPondId] = useState<string>('P04');
   const [spectralLayer, setSpectralLayer] = useState<'rgb' | 'ngi' | 'segmentation'>('rgb');
   const [s2Data, setS2Data] = useState<any>(null);
+  const [failedTileUrl, setFailedTileUrl] = useState<string | null>(null);
 
   const selectedPond = ponds.find(p => p.pond_id === selectedPondId) || ponds[0];
   const isCritical = selectedPond?.status === 'CRITICAL';
+  const tileUrl = `${API_BASE_URL}/ponds/${selectedPondId}/imagery/tile?layer=${spectralLayer}`;
+  const imgError = failedTileUrl === tileUrl;
 
   useEffect(() => {
     let isMounted = true;
@@ -23,7 +26,7 @@ export const RemoteSensingViewer: React.FC<RemoteSensingViewerProps> = ({ ponds 
       })
       .catch(err => console.error('Error loading Sentinel-2 imagery:', err));
     return () => { isMounted = false; };
-  }, [selectedPondId]);
+  }, [selectedPondId, selectedPond?.status]);
 
   // Spectral metrics from real Copernicus Sentinel-2 Level-2A observation
   const ndviValue = s2Data?.ndvi ?? (isCritical ? 0.48 : 0.85);
@@ -76,7 +79,7 @@ export const RemoteSensingViewer: React.FC<RemoteSensingViewerProps> = ({ ponds 
             <div className="flex items-center space-x-2">
               <Camera className="w-5 h-5 text-[#84a948]" />
               <h3 className="text-sm font-bold text-white font-mono">
-                {selectedPond?.name} ({selectedPondId}) • Sentinel-2 10m/px Multispectral Tile
+                {selectedPond?.name || selectedPondId} ({selectedPondId}) • Sentinel-2 10m/px Multispectral Tile
               </h3>
             </div>
 
@@ -99,15 +102,14 @@ export const RemoteSensingViewer: React.FC<RemoteSensingViewerProps> = ({ ponds 
           {/* Rendered Synthetic Image Tile */}
           <div className="h-80 w-full rounded-2xl border border-slate-800 bg-slate-950 relative overflow-hidden flex items-center justify-center p-4">
             {/* Real Sentinel-2 Multispectral Composite Tile */}
-            <img 
-              src={`${API_BASE_URL}/ponds/${selectedPondId}/imagery/tile?layer=${spectralLayer}`}
-              alt={`Sentinel-2 ${spectralLayer} tile`}
-              className="absolute inset-0 w-full h-full object-cover opacity-90 transition-opacity duration-300"
-              onError={(e) => {
-                // Fallback gradient if backend not connected
-                (e.target as HTMLElement).style.display = 'none';
-              }}
-            />
+            {!imgError && (
+              <img
+                src={tileUrl}
+                alt={`Sentinel-2 ${spectralLayer} tile`}
+                className="absolute inset-0 w-full h-full object-cover opacity-90 transition-opacity duration-300"
+                onError={() => setFailedTileUrl(tileUrl)}
+              />
+            )}
 
             {/* Raceways Raceway Oval Canvas drawing overlay */}
             <div className="relative z-10 w-full h-full border-2 border-emerald-500/30 rounded-3xl flex items-center justify-center pointer-events-none">
@@ -160,7 +162,7 @@ export const RemoteSensingViewer: React.FC<RemoteSensingViewerProps> = ({ ponds 
                   <span className="text-cyan-400 font-bold">{algaeIndex.toFixed(2)}</span>
                 </div>
                 <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                  <div className="bg-cyan-400 h-full rounded-full" style={{ width: `${algaeIndex * 100}%` }} />
+                  <div className="bg-cyan-400 h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, algaeIndex * 100))}%` }} />
                 </div>
               </div>
 
@@ -170,7 +172,7 @@ export const RemoteSensingViewer: React.FC<RemoteSensingViewerProps> = ({ ponds 
                   <span className="text-purple-400 font-bold">{imageBiomass.toFixed(2)} g/L</span>
                 </div>
                 <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                  <div className="bg-purple-400 h-full rounded-full" style={{ width: `${(imageBiomass / 3.5) * 100}%` }} />
+                  <div className="bg-purple-400 h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, (imageBiomass / 3.5) * 100))}%` }} />
                 </div>
               </div>
             </div>

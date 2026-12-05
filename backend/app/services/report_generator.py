@@ -1,7 +1,8 @@
 import uuid
+import html
 from datetime import datetime, timezone
 import json
-from typing import Dict
+from typing import Dict, Optional
 
 class ReportGeneratorService:
     """
@@ -19,8 +20,9 @@ class ReportGeneratorService:
         data_completeness_pct: float,
         verification_confidence_pct: float,
         anomalies_count: int,
-        net_co2_removed_tonnes: float = None,
-        dynamic_carbon_pct: float = None
+        net_co2_removed_tonnes: Optional[float] = None,
+        dynamic_carbon_pct: Optional[float] = None,
+        crypto_anchor: Optional[Dict] = None
     ) -> Dict:
         passport_id = f"PASSPORT-{uuid.uuid4().hex[:8].upper()}"
         period_str = datetime.now(timezone.utc).strftime("%B %Y")
@@ -49,18 +51,22 @@ class ReportGeneratorService:
                 "✓ Dual-Layer Parametric & IsolationForest Anomaly Audit",
                 "✓ 30-Day Historical Trend Baseline Cross-Validation"
             ],
-            "generated_at": datetime.now(timezone.utc).isoformat()
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "crypto_anchor": crypto_anchor
         }
 
     def generate_html_report(self, passport_data: Dict) -> str:
         """
         Generates a styled, printable HTML Digital Carbon Verification Report.
         """
+        esc = lambda val: html.escape(str(val))
+        net_tonnes = passport_data.get("net_co2_removed_tonnes", passport_data["estimated_co2_captured_tonnes"])
+        dyn_c_pct = passport_data.get("dynamic_carbon_pct", 51.4)
         return f"""<!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
-    <title>Digital Carbon Verification Report - {passport_data['passport_id']}</title>
+    <title>Digital Carbon Verification Report - {esc(passport_data['passport_id'])}</title>
     <style>
         body {{ font-family: 'Inter', system-ui, -apple-system, sans-serif; background-color: #070b07; color: #f8fafc; margin: 0; padding: 40px; }}
         .header {{ border-bottom: 2px solid #84a948; padding-bottom: 20px; margin-bottom: 30px; display: flex; justify-content: space-between; align-items: center; }}
@@ -79,38 +85,38 @@ class ReportGeneratorService:
     <div class="header">
         <div>
             <h1 class="title">BIOCARBON MRV · VERIFIED CARBON PASSPORT</h1>
-            <p style="color: #94a390; margin-top: 6px; font-size: 14px;">Farm: {passport_data['farm_name']} | Location: {passport_data['location']}</p>
+            <p style="color: #94a390; margin-top: 6px; font-size: 14px;">Farm: {esc(passport_data['farm_name'])} | Location: {esc(passport_data['location'])} | Period: {esc(passport_data['monitoring_period'])}</p>
         </div>
-        <div class="badge">PASSPORT ID: {passport_data['passport_id']}</div>
+        <div class="badge">PASSPORT ID: {esc(passport_data['passport_id'])}</div>
     </div>
 
     <div class="grid">
         <div class="card">
-            <div class="kpi-title">ESTIMATED CO₂ CAPTURED</div>
-            <div class="kpi-value" style="color: #10b981;">{passport_data['estimated_co2_captured_tonnes']} Tonnes</div>
-            <p style="color: #94a3b8; font-size: 13px;">Avg Daily: {passport_data['average_daily_capture_kg']} kg/day</p>
+            <div class="kpi-title">NET CO₂ REMOVED</div>
+            <div class="kpi-value" style="color: #10b981;">{esc(net_tonnes)} Tonnes</div>
+            <p style="color: #94a3b8; font-size: 13px;">Avg Daily: {esc(passport_data['average_daily_capture_kg'])} kg/day · Dynamic Carbon: {esc(dyn_c_pct)}%</p>
         </div>
         <div class="card">
             <div class="kpi-title">TOTAL DRY BIOMASS PRODUCED</div>
-            <div class="kpi-value">{passport_data['total_biomass_tonnes']} Tonnes</div>
-            <p style="color: #94a3b8; font-size: 13px;">Cultivation Ponds: {passport_data['number_of_ponds']}</p>
+            <div class="kpi-value">{esc(passport_data['total_biomass_tonnes'])} Tonnes</div>
+            <p style="color: #94a3b8; font-size: 13px;">Cultivation Ponds: {esc(passport_data['number_of_ponds'])}</p>
         </div>
         <div class="card">
             <div class="kpi-title">VERIFICATION CONFIDENCE SCORE</div>
-            <div class="kpi-value" style="color: #34d399;">{passport_data['verification_confidence_pct']}%</div>
+            <div class="kpi-value" style="color: #34d399;">{esc(passport_data['verification_confidence_pct'])}%</div>
             <p style="color: #94a3b8; font-size: 13px;">Cross-Source Agreement Verified</p>
         </div>
         <div class="card">
             <div class="kpi-title">DATA COMPLETENESS</div>
-            <div class="kpi-value">{passport_data['data_completeness_pct']}%</div>
-            <p style="color: #94a3b8; font-size: 13px;">Anomalies Logged: {passport_data['anomalies_count']}</p>
+            <div class="kpi-value">{esc(passport_data['data_completeness_pct'])}%</div>
+            <p style="color: #94a3b8; font-size: 13px;">Anomalies Logged: {esc(passport_data['anomalies_count'])}</p>
         </div>
     </div>
 
     <div class="card">
         <h3>INDEPENDENT EVIDENCE AUDIT TRAIL</h3>
         <ul class="checklist">
-            {"".join(f"<li>{item}</li>" for item in passport_data['evidence_sources'])}
+            {"".join(f"<li>{esc(item)}</li>" for item in passport_data['evidence_sources'])}
         </ul>
     </div>
 

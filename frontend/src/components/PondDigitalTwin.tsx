@@ -44,7 +44,10 @@ export const PondDigitalTwin: React.FC<PondDigitalTwinProps> = ({
 
         if (hData && hData.length > 0) {
           const chartPoints = hData.map((h: any, idx: number) => {
-            const timeStr = new Date(h.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const dt = new Date(h.timestamp);
+            const timeStr = timeRange === '24h'
+              ? dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : dt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
             return {
               time: timeStr,
               Observed: h.biomass_density,
@@ -96,11 +99,20 @@ export const PondDigitalTwin: React.FC<PondDigitalTwinProps> = ({
 
   const isCritical = pond.status === 'CRITICAL';
   const isWarning = pond.status === 'WARNING';
-  const biomassChangePct = isCritical ? -31.0 : isWarning ? -12.0 : +14.2;
+  const biomassChangePct = pond.baseline_biomass > 0
+    ? Number((((pond.current_biomass - pond.baseline_biomass) / pond.baseline_biomass) * 100).toFixed(1))
+    : 0;
 
-  // Dynamic Carbon Prediction Calculation
+  // Dynamic Carbon Prediction Calculation matching backend co2_engine
   const currentPh = sensor ? sensor.ph : 8.2;
-  const dynamicCFraction = currentPh > 8.8 ? 0.564 : 0.524;
+  const currentTemp = sensor ? sensor.temperature : 28.4;
+  const phMod = currentPh > 8.8
+    ? 0.04 + Math.min(0.04, (currentPh - 8.8) * 0.08)
+    : currentPh < 7.0
+    ? -0.06
+    : (currentPh - 8.0) * 0.02;
+  const tempMod = currentTemp > 30.0 ? -0.02 : 0.01;
+  const dynamicCFraction = Number(Math.max(0.38, Math.min(0.58, 0.50 + phMod + tempMod)).toFixed(3));
   const lipidPct = currentPh > 8.8 ? 38.0 : 24.0;
   const proteinPct = currentPh > 8.8 ? 32.0 : 52.0;
 
@@ -175,7 +187,7 @@ export const PondDigitalTwin: React.FC<PondDigitalTwinProps> = ({
               biomassChangePct < 0 ? 'text-rose-400' : 'text-emerald-400'
             }`}>
               {biomassChangePct < 0 ? <ArrowDownRight className="w-3.5 h-3.5" /> : <ArrowUpRight className="w-3.5 h-3.5" />}
-              <span>{biomassChangePct}% vs baseline</span>
+              <span>{biomassChangePct > 0 ? `+${biomassChangePct}` : biomassChangePct}% vs baseline</span>
             </div>
           </div>
 

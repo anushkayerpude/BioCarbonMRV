@@ -1,6 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import type { VerificationScore, BiomassFusion } from '../types';
-import { fetchFarmVerification, fetchBiomassFusion } from '../services/api';
+import type { VerificationScore, BiomassFusion, CO2Sequestration, CryptoAnchor } from '../types';
+import {
+  fetchFarmVerification,
+  fetchPondVerification,
+  fetchBiomassFusion,
+  fetchFarmCarbon,
+  fetchPondCarbon,
+  fetchCryptoAnchor
+} from '../services/api';
 import { X, ShieldCheck, Cpu, Camera, Brain, Sliders, CheckCircle, Info } from 'lucide-react';
 
 interface EvidenceModalProps {
@@ -14,6 +21,8 @@ export const EvidenceModal: React.FC<EvidenceModalProps> = ({
 }) => {
   const [verification, setVerification] = useState<VerificationScore | null>(null);
   const [fusion, setFusion] = useState<BiomassFusion | null>(null);
+  const [carbon, setCarbon] = useState<CO2Sequestration | null>(null);
+  const [anchor, setAnchor] = useState<CryptoAnchor | null>(null);
 
   // Fusion Weight sliders
   const [wSensor, setWSensor] = useState<number>(0.40);
@@ -23,12 +32,17 @@ export const EvidenceModal: React.FC<EvidenceModalProps> = ({
   useEffect(() => {
     const loadEvidence = async () => {
       try {
-        const vData = await fetchFarmVerification();
-        setVerification(vData);
-
         const targetPond = pondId || 'P01';
-        const fData = await fetchBiomassFusion(targetPond);
+        const [vData, fData, cData, aData] = await Promise.all([
+          pondId ? fetchPondVerification(pondId) : fetchFarmVerification(),
+          fetchBiomassFusion(targetPond),
+          pondId ? fetchPondCarbon(pondId) : fetchFarmCarbon(),
+          fetchCryptoAnchor(targetPond)
+        ]);
+        setVerification(vData);
         setFusion(fData);
+        setCarbon(cData);
+        setAnchor(aData);
       } catch (err) {
         console.error(err);
       }
@@ -54,15 +68,19 @@ export const EvidenceModal: React.FC<EvidenceModalProps> = ({
     };
   }, [onClose]);
 
-  const calcFinalBiomass = () => {
-    if (!fusion) return 2.18;
+  const calcFinalBiomass = (): string => {
+    if (!fusion) return '2.18';
     const total = wSensor + wImage + wMl;
-    if (total === 0) return fusion.sensor_estimate;
+    if (total === 0) return fusion.sensor_estimate.toFixed(2);
     const ws = wSensor / total;
     const wi = wImage / total;
     const wm = wMl / total;
     return (ws * fusion.sensor_estimate + wi * fusion.image_estimate + wm * fusion.ml_estimate).toFixed(2);
   };
+
+  const activeAnchor = anchor || verification?.crypto_anchor;
+  const dailyCaptureKg = carbon?.daily_co2_rate_kg !== undefined ? carbon.daily_co2_rate_kg.toFixed(1) : '78.4';
+  const cFractionDisplay = carbon?.dynamic_carbon_fraction !== undefined ? carbon.dynamic_carbon_fraction.toFixed(3) : '0.523';
 
   return (
     <div 
@@ -113,9 +131,9 @@ export const EvidenceModal: React.FC<EvidenceModalProps> = ({
                 ESTIMATED DAILY CO₂ CAPTURE
               </span>
               <div className="text-3xl font-extrabold text-white font-mono mt-1">
-                78.4 <span className="text-sm font-semibold text-[#d9ed92]">kg CO₂ / day</span>
+                {dailyCaptureKg} <span className="text-sm font-semibold text-[#d9ed92]">kg CO₂ / day</span>
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">Calculated from fused dry biomass gain (0.50 C-fraction × 44/12)</p>
+              <p className="text-xs text-slate-400 mt-0.5">Calculated from fused dry biomass gain ({cFractionDisplay} C-fraction × 44/12)</p>
             </div>
 
             <div className="bg-[#10170d] rounded-xl p-3 border border-[#708238]/40 text-center min-w-[140px]">
@@ -256,9 +274,9 @@ export const EvidenceModal: React.FC<EvidenceModalProps> = ({
           </div>
 
           <div className="bg-[#10170d] p-2.5 rounded-xl border border-[#283618] font-mono text-[10px] space-y-1">
-            <div className="text-slate-400">Anchor ID: <strong className="text-white">{verification?.crypto_anchor?.anchor_id || 'BIO-ANCHOR-A89F2E01'}</strong></div>
-            <div className="text-slate-400 truncate">Payload Hash: <strong className="text-[#d9ed92]">{verification?.crypto_anchor?.sha256_hash || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}</strong></div>
-            <div className="text-slate-400 truncate">Merkle Root: <strong className="text-[#a3be8c]">{verification?.crypto_anchor?.merkle_root || 'f892a0b1c92e1048b72e1903e821094f'}</strong></div>
+            <div className="text-slate-400">Anchor ID: <strong className="text-white">{activeAnchor?.anchor_id || 'BIO-ANCHOR-PENDING'}</strong></div>
+            <div className="text-slate-400 truncate">Payload Hash: <strong className="text-[#d9ed92]">{activeAnchor?.sha256_hash || 'Awaiting cryptographic anchor...'}</strong></div>
+            <div className="text-slate-400 truncate">Merkle Root: <strong className="text-[#a3be8c]">{activeAnchor?.merkle_root || 'Awaiting merkle root...'}</strong></div>
           </div>
         </div>
 

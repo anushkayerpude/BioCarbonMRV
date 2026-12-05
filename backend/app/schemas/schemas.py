@@ -1,6 +1,11 @@
-from pydantic import BaseModel, Field
-from typing import List, Optional
-from datetime import datetime
+from pydantic import BaseModel, Field, ConfigDict, field_validator
+from typing import List, Optional, Dict, Any
+from datetime import datetime, timezone
+
+def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is not None and dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
 
 class FarmSchema(BaseModel):
     farm_id: str
@@ -13,8 +18,12 @@ class FarmSchema(BaseModel):
     species: str
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def ensure_utc_created_at(cls, v):
+        return _ensure_utc(v) if isinstance(v, datetime) else v
+
+    model_config = ConfigDict(from_attributes=True)
 
 class PondSchema(BaseModel):
     pond_id: str
@@ -28,8 +37,12 @@ class PondSchema(BaseModel):
     current_biomass: float
     updated_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    @field_validator("updated_at", mode="before")
+    @classmethod
+    def ensure_utc_updated_at(cls, v):
+        return _ensure_utc(v) if isinstance(v, datetime) else v
+
+    model_config = ConfigDict(from_attributes=True)
 
 class SensorReadingSchema(BaseModel):
     timestamp: datetime
@@ -47,8 +60,12 @@ class SensorReadingSchema(BaseModel):
     matched_station_name: Optional[str] = "Gandhinagar Hydro-Met Station"
     matched_station_distance_km: Optional[float] = 2.33
 
-    class Config:
-        from_attributes = True
+    @field_validator("timestamp", mode="before")
+    @classmethod
+    def ensure_utc_timestamp(cls, v):
+        return _ensure_utc(v) if isinstance(v, datetime) else v
+
+    model_config = ConfigDict(from_attributes=True)
 
 class NWDPStationSchema(BaseModel):
     station_id: str
@@ -91,6 +108,7 @@ class CO2SequestrationSchema(BaseModel):
     gross_co2_captured_kg: Optional[float] = None
     operational_co2_emitted_kg: Optional[float] = None
     net_co2_removed_kg: Optional[float] = None
+    operational_efficiency_pct: Optional[float] = None
     dynamic_carbon_fraction: Optional[float] = None
     daily_co2_rate_kg: float
     monthly_co2_projection_tonnes: float
@@ -105,8 +123,12 @@ class AnomalyEventSchema(BaseModel):
     estimated_capture_loss_kg: float
     resolved: bool
 
-    class Config:
-        from_attributes = True
+    @field_validator("timestamp", mode="before")
+    @classmethod
+    def ensure_utc_anomaly_timestamp(cls, v):
+        return _ensure_utc(v) if isinstance(v, datetime) else v
+
+    model_config = ConfigDict(from_attributes=True)
 
 class VerificationScoreSchema(BaseModel):
     pond_id: Optional[str] = None
@@ -122,6 +144,7 @@ class VerificationScoreSchema(BaseModel):
     historical_consistency_pct: float
     overall_confidence_pct: float
     evidence_checklist: List[str]
+    crypto_anchor: Optional[Dict[str, Any]] = None
 
 class CarbonPassportSchema(BaseModel):
     passport_id: str
@@ -139,3 +162,4 @@ class CarbonPassportSchema(BaseModel):
     evidence_sources: List[str]
     generated_at: datetime
     dynamic_carbon_pct: Optional[float] = None
+    crypto_anchor: Optional[Dict[str, Any]] = None
